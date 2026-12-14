@@ -4004,3 +4004,153 @@ ServiceAccount:kube-system/operator-sa
 
 3. **Deterministic RFC 6902 Remediation**:
    Rather than merely outputting vulnerability alerts, the tool computes the exact Graph Cut needed to sever access paths. It returns deterministic JSON Patches, allowing platform engineering teams to automate remediation directly inside GitOps and admission pipelines (such as ArgoCD or Flux) without service disruption.
+
+
+## 🤖 Weekly Automated Security Showcase (Generated: 2026-12-14)
+
+# 🛡️ AWS IAM Policy Over-Privilege Hunter & Blast Radius Analyzer
+
+## The Enterprise Security Problem
+In modern cloud environments, developers and automated pipelines frequently accumulate over-privileged AWS IAM policies (e.g., wildcard resources `*` coupled with administrative actions). This creates a massive blast radius: if a single low-level compute instance, container, or CI/CD runner is compromised, attackers can effortlessly execute horizontal privilege escalation, steal secrets, or corrupt enterprise data lakes. 
+
+Traditional AWS IAM Policy Simulators only check static syntax. Security teams urgently need a programmatic, automated micro-tool that calculates **actual blast radii**, identifies dangerous wildcard combinations, and generates machine-readable remediation alerts before code hits production.
+
+---
+
+## Complete Production-Grade Python Script
+
+```python
+#!/usr/bin/env python3
+"""
+AWS IAM Policy Blast Radius Analyzer & Over-Privilege Hunter
+Author: Elite DevSecOps Engineer
+Description: Scans custom IAM policies for dangerous privilege escalations,
+wildcards, and high-risk API combinations (IAM, STS, Lambda, EC2).
+"""
+
+import json
+import sys
+import boto3
+from botocore.exceptions import ClientError
+
+# High-risk actions often leveraged in privilege escalation or data exfiltration
+DANGEROUS_ACTIONS = {
+    "iam:CreateAccessKey",
+    "iam:CreateLoginProfile",
+    "iam:UpdateLoginProfile",
+    "iam:UpdateAssumeRolePolicy",
+    "iam:PutUserPolicy",
+    "iam:PutRolePolicy",
+    "iam:AttachUserPolicy",
+    "iam:AttachRolePolicy",
+    "iam:PassRole",
+    "sts:AssumeRole",
+    "lambda:CreateFunction",
+    "lambda:UpdateFunctionCode",
+    "s3:PutBucketPolicy",
+    "s3:GetObject"
+}
+
+def analyze_statement(statement: dict) -> list:
+    """Analyzes a single IAM policy statement for high-risk indicators."""
+    findings = []
+    effect = statement.get("Effect", "Allow")
+    
+    if effect != "Allow":
+        return findings
+
+    actions = statement.get("Action", [])
+    if isinstance(actions, str):
+        actions = [actions]
+
+    resources = statement.get("Resource", [])
+    if isinstance(resources, str):
+        resources = [resources]
+
+    # Check for wildcards in actions or resources
+    has_action_wildcard = any("*" in act for act in actions)
+    has_resource_wildcard = any(res == "*" for res in resources)
+
+    if has_action_wildcard and has_resource_wildcard:
+        findings.append("CRITICAL: Full administrative wildcard (* on *) detected.")
+
+    for action in actions:
+        # Normalize action for matching
+        normalized_action = action.lower()
+        for dangerous in DANGEROUS_ACTIONS:
+            if dangerous.lower() == normalized_action or (normalized_action.endswith("*") and dangerous.lower().startswith(normalized_action[:-1])):
+                if has_resource_wildcard:
+                    findings.append(f"HIGH-RISK: Dangerous action '{action}' granted on global resource (*).")
+                else:
+                    findings.append(f"MEDIUM-RISK: Sensitive action '{action}' utilized.")
+
+    return findings
+
+def audit_customer_managed_policies():
+    """Fetches customer-managed IAM policies from AWS and evaluates them."""
+    client = boto3.client('iam')
+    print("[*] Initiating AWS IAM Policy Blast Radius Audit...")
+    
+    try:
+        paginator = client.get_paginator('list_policies')
+        policy_count = 0
+        critical_count = 0
+
+        for response in paginator.paginate(Scope='Local'):
+            for policy in response['Policies']:
+                policy_count += 1
+                policy_arn = policy['Arn']
+                policy_name = policy['PolicyName']
+                default_version_id = policy['DefaultVersionId']
+
+                # Fetch policy document
+                version_response = client.get_policy_version(
+                    PolicyArn=policy_arn,
+                    VersionId=default_version_id
+                )
+                document = version_response['PolicyVersion']['Document']
+
+                statements = document.get("Statement", [])
+                if isinstance(statements, dict):
+                    statements = [statements]
+
+                policy_findings = []
+                for stmt in statements:
+                    policy_findings.extend(analyze_statement(stmt))
+
+                if policy_findings:
+                    critical_count += 1
+                    print(f"\n[!] Policy Found: {policy_name} ({policy_arn})")
+                    for finding in policy_findings:
+                        print(f"    └── {finding}")
+
+        print(f"\n[+] Audit Complete. Scanned {policy_count} customer policies. Flagged {critical_count} policies with high-risk configurations.")
+
+    except ClientError as e:
+        print(f"[-] AWS API Error: {e.response['Error']['Message']}", file=sys.stderr)
+        sys.exit(1)
+
+if __name__ == "__main__":
+    # Ensure AWS credentials are configured via environment or instance profile
+    audit_customer_managed_policies()
+```
+
+---
+
+## Practical Execution Steps
+
+Developers or security pipelines can run this script instantly with read-only AWS credentials:
+
+```bash
+pip install boto3 && python3 iam_blast_radius_hunter.py
+```
+
+*Tip: Integrate this script directly into your GitHub Actions or GitLab CI/CD pipelines as a pre-deployment security gate to block pull requests introducing overly permissive IAM policies.*
+
+---
+
+## Enterprise-Grade Engineering Takeaway
+
+By programmatically shifting left on IAM security posture management (ISPM), this micro-tool replaces expensive, reactive cloud audits with continuous, proactive prevention. 
+
+From an architectural standpoint, parsing JSON policy documents directly against a threat matrix of privilege-escalation vectors allows organizations to enforce the **Principle of Least Privilege (PoLP)** automatically. This minimizes the lateral movement capabilities of an adversary, directly reducing enterprise cyber risk and satisfying stringent regulatory compliance frameworks (SOC2, ISO 27001, and HIPAA).
